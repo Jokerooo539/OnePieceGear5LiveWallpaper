@@ -1,0 +1,5 @@
+<wallpaper xmlns:android="http://schemas.android.com/apk/res/android"
+    android:description="@string/wallpaper_description"
+    android:thumbnail="@drawable/wallpaper_thumb"
+    android:settingsActivity="com.onepiece.gear5wallpaper.MainActivity"
+    android:showMetadataInPreview="true" />
