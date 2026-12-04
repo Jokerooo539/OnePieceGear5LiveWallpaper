@@ -1,6 +1,5 @@
 package com.onepiece.gear5wallpaper;
 
-import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.service.wallpaper.WallpaperService;
@@ -13,7 +12,7 @@ import android.webkit.WebViewClient;
 import android.graphics.Canvas;
 
 public class Gear5WallpaperService extends WallpaperService {
-    private static final long FRAME_DELAY_MS = 33L; // Stable 30 FPS target.
+    private static final long FRAME_DELAY_MS = 33L;
 
     @Override
     public Engine onCreateEngine() {
@@ -41,8 +40,10 @@ public class Gear5WallpaperService extends WallpaperService {
             setTouchEventsEnabled(true);
             webView = new WebView(Gear5WallpaperService.this);
             webView.setBackgroundColor(0xFF04060C);
-            // Wallpaper surfaces support hardware canvases on Android 8+.
-            webView.setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            // Keep WebView's normal software layer: drawing it into a wallpaper
+            // Surface canvas via WebView.draw() is not reliably compatible with
+            // a hardware-locked Surface canvas on all Android devices.
+            webView.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
             webView.setVerticalScrollBarEnabled(false);
             webView.setHorizontalScrollBarEnabled(false);
 
@@ -51,19 +52,14 @@ public class Gear5WallpaperService extends WallpaperService {
             settings.setDomStorageEnabled(false);
             settings.setAllowFileAccess(true);
             settings.setLoadsImagesAutomatically(true);
-            settings.setBlockNetworkLoads(true); // The artwork is embedded; remote fonts are optional.
+            settings.setBlockNetworkLoads(true);
             settings.setSupportZoom(false);
             settings.setBuiltInZoomControls(false);
             settings.setDisplayZoomControls(false);
-            settings.setOffscreenPreRaster(false);
 
             webView.setWebViewClient(new WebViewClient() {
                 @Override public void onPageFinished(WebView view, String url) {
                     if (destroyed) return;
-                    // Keep the animation ticking even when WebView is not attached to a window.
-                    view.evaluateJavascript(
-                        "window.requestAnimationFrame=function(cb){return setTimeout(function(){cb(performance.now())},33)};" +
-                        "window.cancelAnimationFrame=function(id){clearTimeout(id)};", null);
                     pageReady = true;
                     view.invalidate();
                 }
@@ -84,27 +80,19 @@ public class Gear5WallpaperService extends WallpaperService {
 
         private void drawFrame() {
             if (!pageReady || webView == null || destroyed) return;
-
             SurfaceHolder holder = getSurfaceHolder();
             Canvas canvas = null;
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    try {
-                        canvas = holder.lockHardwareCanvas();
-                    } catch (RuntimeException hardwareCanvasUnavailable) {
-                        canvas = holder.lockCanvas();
-                    }
-                } else {
-                    canvas = holder.lockCanvas();
-                }
-
+                // Use the software Surface canvas; this is the reliable path for
+                // WebView.draw(canvas) on wallpaper services.
+                canvas = holder.lockCanvas();
                 if (canvas != null) {
                     layoutWebView(canvas.getWidth(), canvas.getHeight());
                     canvas.drawColor(0xFF04060C);
                     webView.draw(canvas);
                 }
             } catch (RuntimeException ignored) {
-                // The surface can be recreated while Android is changing wallpapers.
+                // Surface may be recreated while Android changes wallpapers.
             } finally {
                 if (canvas != null) {
                     try {
@@ -131,7 +119,6 @@ public class Gear5WallpaperService extends WallpaperService {
 
         @Override public void onTouchEvent(MotionEvent event) {
             if (webView != null && pageReady && !destroyed) {
-                // Do not queue a second redraw for every finger event; the frame loop handles it.
                 MotionEvent copy = MotionEvent.obtainNoHistory(event);
                 try {
                     webView.dispatchTouchEvent(copy);
